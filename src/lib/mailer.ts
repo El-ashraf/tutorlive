@@ -1,12 +1,56 @@
-import nodemailer from 'nodemailer'
+type Mail = {
+  from: string
+  to: string
+  subject: string
+  html: string
+}
 
-export const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.GMAIL_USER,
-    pass: process.env.GMAIL_APP_PASSWORD,
-  },
-})
+// Resend (HTTP) works on Cloudflare Workers; Gmail SMTP is kept as the
+// fallback for the current Vercel deployment and local development.
+type SmtpTransporter = { sendMail: (mail: Mail) => Promise<unknown> }
+
+let smtpTransporter: SmtpTransporter | null = null
+
+async function getSmtpTransporter(): Promise<SmtpTransporter> {
+  if (smtpTransporter) return smtpTransporter
+
+  const { default: nodemailer } = await import('nodemailer')
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: process.env.GMAIL_USER,
+      pass: process.env.GMAIL_APP_PASSWORD,
+    },
+  }) as SmtpTransporter
+  smtpTransporter = transporter
+  return transporter
+}
+
+function fromAddress() {
+  return process.env.EMAIL_FROM || `TutorLive <${process.env.GMAIL_USER}>`
+}
+
+async function sendMail(mail: Mail) {
+  const resendKey = process.env.RESEND_API_KEY
+
+  if (resendKey) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(mail),
+    })
+    if (!response.ok) {
+      throw new Error(`Resend email failed (${response.status}): ${await response.text()}`)
+    }
+    return
+  }
+
+  const transporter = await getSmtpTransporter()
+  await transporter.sendMail(mail)
+}
 
 export async function sendBookingConfirmation({
   to,
@@ -29,8 +73,8 @@ export async function sendBookingConfirmation({
     timeStyle: 'short',
   })
 
-  await transporter.sendMail({
-    from: `TutorLive <${process.env.GMAIL_USER}>`,
+  await sendMail({
+    from: fromAddress(),
     to,
     subject: `✅ Session confirmed: ${subject} with ${tutorName}`,
     html: `
@@ -77,8 +121,8 @@ export async function sendBookingRequest({
     timeStyle: 'short',
   })
 
-  await transporter.sendMail({
-    from: `TutorLive <${process.env.GMAIL_USER}>`,
+  await sendMail({
+    from: fromAddress(),
     to,
     subject: `📚 New booking request: ${subject} from ${studentName}`,
     html: `

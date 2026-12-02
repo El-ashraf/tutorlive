@@ -23,14 +23,29 @@ production database connection string (see "Required secrets" below).
 4. **Cutover.** Point DNS at the Worker, set Clerk's production keys and the D1 binding, then
    remove the Vercel deployment.
 
-## Required secrets
+## Environment changes
 
-Add these from the app's Secrets page before the cutover:
+`src/lib/mailer.ts` now uses Resend when `RESEND_API_KEY` is set and falls back to Gmail SMTP
+otherwise, so the current Vercel deployment keeps working until the cutover.
+
+### Vercel now (restore + keep production alive)
+
+After restoring the paused Supabase project, update these in Vercel → Settings → Environment
+Variables (see `.env.example`):
+
+- `DATABASE_URL`, `DIRECT_URL` — new Supabase direct connection strings.
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+- `NEXT_PUBLIC_APP_URL` — the production URL (used in email links).
+- `GEMINI_API_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` — must exist in
+  production even though they are not stored in this sandbox.
+- Clerk keys are unchanged.
+
+### Cloudflare at cutover
 
 - `CLOUDFLARE_API_TOKEN` — Workers Scripts:Edit, D1:Edit, R2:Edit, Account Settings:Read.
 - `CLOUDFLARE_ACCOUNT_ID` — Workers & Pages sidebar.
-- `DATABASE_URL` — Supabase direct connection string, for the one-time data export.
-- `RESEND_API_KEY` — replaces Gmail SMTP.
+- `RESEND_API_KEY`, `EMAIL_FROM` — replaces Gmail SMTP.
+- D1 binding instead of `DATABASE_URL`; remove all Supabase variables after the data is verified.
 
 ## Local development
 
